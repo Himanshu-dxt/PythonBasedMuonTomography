@@ -2,7 +2,17 @@ import pandas as pd
 import numpy as np
 import json
 from MuonTomography.tracking import TrackReconstructor
-from MuonTomography.reconstruction import POCAReconstructor
+from MuonTomography.reconstruction import POCAReconstructor, MaterialClassifier
+
+class HiddenObject:
+    def __init__(self):
+        self.shape_type = 'cylinder'
+        self.center = np.array([0.0, 0.0, 0.0])
+        self.params = {'radius': 8.6, 'height': 24.4}
+
+class Container:
+    def __init__(self):
+        self.hidden_object = HiddenObject()
 
 def export_data():
     csv_path = "data/geant4/muon_hits_nt_Hits.csv"
@@ -17,7 +27,7 @@ def export_data():
     df_good = df_clean[df_clean['event_id'].isin(good_events)].sort_values(['event_id', 'plane_id']).reset_index(drop=True)
     
     N = len(good_events)
-    coords = df_good[['x_mm', 'y_mm', 'z_mm']].values / 10.0 # cm
+    coords = df_good[['x_mm', 'y_mm', 'z_mm']].values / 10.0
     
     all_hits = coords.reshape((N, 8, 3))
     hits_in = all_hits[:, 0:4, :]
@@ -33,34 +43,41 @@ def export_data():
     poca = POCAReconstructor()
     poca_pts, mask = poca.reconstruct_density_map(res, angle_threshold_deg=0.5)
 
+    # Compute Statistics using the Material Classifier
+    classifier = MaterialClassifier()
+    stats = classifier.classify(res, Container())
+
     export_dict = {
+        "stats": {
+            "total_muons": int(df['event_id'].nunique()),
+            "reconstructed_muons": int(N),
+            "mean_angle": float(np.mean(res['scattering_angles'])),
+            "mean_shift": float(np.mean(res['displacement'])),
+            "predicted_material": stats['predicted_material'],
+            "confidence": float(stats['confidence'] * 100)
+        },
         "tracks": [],
-        "hits": [],       # <-- NEW: To draw red dots on planes
+        "hits": [],
         "poca_points": [],
         "voxels": []
     }
 
-    # 1. Export Tracks (First 50)
-    for i in range(min(50, N)):
+    # Export more tracks to allow UI filtering (up to 200 for performance)
+    max_tracks = min(200, N)
+    for i in range(max_tracks):
         track = []
         for j in range(8):
             track.append({"x": all_hits[i, j, 0], "y": all_hits[i, j, 1], "z": all_hits[i, j, 2]})
-            # Add to hits list
             export_dict["hits"].append({"x": all_hits[i, j, 0], "y": all_hits[i, j, 1], "z": all_hits[i, j, 2]})
         export_dict["tracks"].append(track)
 
-    # 2. Export PoCA points (First 500)
-    for i in range(min(500, len(poca_pts))):
+    for i in range(min(1000, len(poca_pts))):
         if mask[i]: 
-            export_dict["poca_points"].append({
-                "x": poca_pts[i, 0], "y": poca_pts[i, 1], "z": poca_pts[i, 2]
-            })
+            export_dict["poca_points"].append({"x": poca_pts[i, 0], "y": poca_pts[i, 1], "z": poca_pts[i, 2]})
 
-    # 3. Export Voxels
     grid = poca.density_grid
     half_c = poca.container_size / 2.0
     max_density = np.max(grid)
-    
     if max_density > 0:
         x_idx, y_idx, z_idx = np.where(grid > (max_density * 0.1))
         for xi, yi, zi in zip(x_idx, y_idx, z_idx):
@@ -73,7 +90,7 @@ def export_data():
 
     with open(out_path, 'w') as f:
         json.dump(export_dict, f)
-    print("Done! Exported data to web/data.json")
+    print(f"Done! Exported data and statistics to {out_path}")
 
 if __name__ == "__main__":
     export_data()

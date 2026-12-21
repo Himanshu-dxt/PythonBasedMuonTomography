@@ -2,109 +2,186 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Geant4 Reconstruction Dashboard</title>
+    <title>Muon Tomography Scientific Dashboard</title>
     <style>
-        body { margin: 0; overflow: hidden; background-color: #050510; color: white; font-family: sans-serif; }
-        #info { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px; border: 1px solid #00ffcc; }
-        #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 24px; color: #00ffcc; }
+        body { margin: 0; overflow: hidden; background-color: #050510; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; }
+        #ui-panel { position: absolute; top: 0; left: 0; width: 340px; height: 100vh; background: rgba(10, 15, 25, 0.95); border-right: 1px solid #00ffcc; padding: 20px; box-sizing: border-box; overflow-y: auto; }
+        h1 { font-size: 1.2rem; color: #00ffcc; border-bottom: 1px solid #333; padding-bottom: 10px; margin-top: 0;}
+        h2 { font-size: 0.9rem; color: #888; text-transform: uppercase; margin-top: 20px; }
+        .stat-box { background: #111a22; padding: 10px; border-radius: 5px; margin-bottom: 10px; border-left: 3px solid #00ffcc; }
+        .stat-label { font-size: 0.8rem; color: #aaa; }
+        .stat-value { font-size: 1.1rem; font-weight: bold; color: #fff; }
+        .highlight { color: #ffaa00; font-size: 1.3rem; }
+        
+        /* Deflection Angles List */
+        .angles-list { list-style: none; padding: 0; margin: 5px 0 0 0; font-family: monospace; font-size: 0.85rem; color: #00ffcc; }
+        .angles-list li { display: flex; justify-content: space-between; border-bottom: 1px solid #222; padding: 3px 0; }
+        
+        select { width: 100%; padding: 8px; background: #111a22; color: #00ffcc; border: 1px solid #00ffcc; border-radius: 4px; font-size: 1rem; cursor: pointer; margin-bottom: 10px; }
+        input[type="range"] { width: 100%; accent-color: #00ffcc; }
+        .toggle-label { display: flex; align-items: center; font-size: 0.85rem; cursor: pointer; margin-bottom: 5px;}
+        #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 24px; color: #00ffcc; display: none; }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 </head>
 <body>
-    <div id="info">
-        <h2>Geant4 Data Visualization</h2>
-        <p><span style="color: #00ff00;">Green:</span> Muon Tracks</p>
-        <p><span style="color: #ff0000;">Red Dots:</span> Hit Pixels on Planes</p>
-        <p><span style="color: #ff00ff;">Magenta:</span> PoCA Points</p>
-        <p><span style="color: #ffaa00;">Orange:</span> Reconstructed Voxels</p>
-        <p><span style="color: #888888;">Grey:</span> Detector Planes & Container</p>
+    <div id="loading">Generating Data...</div>
+
+    <div id="ui-panel">
+        <h1>MST Scientific Dashboard</h1>
+        
+        <h2>Simulation Setup</h2>
+        <select id="material-select">
+            <optgroup label="Metals">
+                <option value="Aluminium">Aluminium</option>
+                <option value="Iron">Iron</option>
+                <option value="Copper">Copper</option>
+                <option value="Lead">Lead</option>
+                <option value="Tungsten" selected>Tungsten</option>
+                <option value="Uranium">Uranium</option>
+            </optgroup>
+            <optgroup label="Polymers">
+                <option value="Polyethylene">Polyethylene</option>
+                <option value="Polystyrene">Polystyrene</option>
+                <option value="Plexiglass">Plexiglass</option>
+                <option value="Polycarbonate">Polycarbonate</option>
+            </optgroup>
+        </select>
+
+        <h2>Reconstruction Statistics</h2>
+        <div class="stat-box"><div class="stat-label">Predicted Material</div><div class="stat-value highlight" id="stat-material">-</div></div>
+        <div class="stat-box"><div class="stat-label">Confidence</div><div class="stat-value" id="stat-confidence">-</div></div>
+        <div class="stat-box"><div class="stat-label">Mean Scattering Angle</div><div class="stat-value" id="stat-angle">-</div></div>
+        <div class="stat-box"><div class="stat-label">Reconstructed Muons</div><div class="stat-value" id="stat-muons">-</div></div>
+        
+        <h2>Event Deflection Angles (mrad)</h2>
+        <div class="stat-box">
+            <ul class="angles-list" id="angles-list">
+                <!-- Filled dynamically -->
+            </ul>
+        </div>
+
+        <h2>Interactive Controls</h2>
+        <div>
+            <label>Muon Density: <span id="val-density" style="color:#fff;">50</span> tracks</label>
+            <input type="range" id="slider-density" min="1" max="200" value="50">
+        </div>
+        <div>
+            <label>Track Opacity: <span id="val-opacity" style="color:#fff;">30</span>%</label>
+            <input type="range" id="slider-opacity" min="5" max="100" value="30">
+        </div>
+        
+        <h2>Layer Toggles</h2>
+        <label class="toggle-label"><input type="checkbox" id="toggle-tracks" checked> Show Muon Tracks</label>
+        <label class="toggle-label"><input type="checkbox" id="toggle-hits" checked> Show Hit Pixels</label>
+        <label class="toggle-label"><input type="checkbox" id="toggle-poca" checked> Show PoCA Points</label>
+        <label class="toggle-label"><input type="checkbox" id="toggle-voxels" checked> Show Voxels</label>
     </div>
-    <div id="loading">Loading Geant4 Data...</div>
 
     <script>
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const camera = new THREE.PerspectiveCamera(45, (window.innerWidth - 340) / window.innerHeight, 0.1, 1000);
         camera.position.set(120, 80, 180);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setSize(window.innerWidth - 340, window.innerHeight);
+        renderer.domElement.style.marginLeft = "340px";
         document.body.appendChild(renderer.domElement);
 
         const controls = new THREE.OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10); scene.add(dirLight);
 
         const planeGeo = new THREE.BoxGeometry(100, 100, 1);
-        const planeMat = new THREE.MeshBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.1 });
-        const planeZ = [55, 45, 35, 25, -25, -35, -45, -55];
-        planeZ.forEach(z => {
-            const plane = new THREE.Mesh(planeGeo, planeMat);
-            plane.position.set(0, 0, z);
-            scene.add(plane);
-            const edges = new THREE.EdgesGeometry(planeGeo);
-            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x555555 }));
-            line.position.set(0, 0, z);
-            scene.add(line);
+        const planeMat = new THREE.MeshBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.05 });
+        [60, 50, 40, 30, -30, -40, -50, -60].forEach(z => {
+            const plane = new THREE.Mesh(planeGeo, planeMat); plane.position.set(0, 0, z); scene.add(plane);
+            const line = new THREE.LineSegments(new THREE.EdgesGeometry(planeGeo), new THREE.LineBasicMaterial({ color: 0x444444 })); line.position.set(0, 0, z); scene.add(line);
         });
+        scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(40, 40, 40)), new THREE.LineBasicMaterial({ color: 0xaaaaaa })));
 
-        const containerGeo = new THREE.BoxGeometry(40, 40, 40);
-        const containerEdges = new THREE.EdgesGeometry(containerGeo);
-        const containerLine = new THREE.LineSegments(containerEdges, new THREE.LineBasicMaterial({ color: 0xaaaaaa, linewidth: 2 }));
-        scene.add(containerLine);
+        let trackGroup = new THREE.Group();
+        let hitGroup = new THREE.Group();
+        let pocaGroup = new THREE.Group();
+        let voxelGroup = new THREE.Group();
+        scene.add(trackGroup, hitGroup, pocaGroup, voxelGroup);
+        
+        let trackMaterial = new THREE.LineBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.3 });
 
-        fetch('data.json')
-            .then(response => response.json())
-            .then(data => {
-                document.getElementById('loading').style.display = 'none';
-                
-                const hitsGeo = new THREE.BufferGeometry();
-                const hitsVertices = [];
-                data.hits.forEach(h => hitsVertices.push(h.x, h.y, h.z));
-                hitsGeo.setAttribute('position', new THREE.Float32BufferAttribute(hitsVertices, 3));
-                const hitsMat = new THREE.PointsMaterial({ color: 0xff0000, size: 2.5 });
-                scene.add(new THREE.Points(hitsGeo, hitsMat));
+        function loadData(materialName) {
+            document.getElementById('loading').style.display = 'block';
+            trackGroup.clear(); hitGroup.clear(); pocaGroup.clear(); voxelGroup.clear();
 
-                data.tracks.forEach(track => {
-                    const points = track.map(p => new THREE.Vector3(p.x, p.y, p.z));
-                    const geometry = new THREE.BufferGeometry().setFromPoints(points);
-                    const material = new THREE.LineBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.3 });
-                    scene.add(new THREE.Line(geometry, material));
+            fetch(`data_${materialName}.json`)
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('loading').style.display = 'none';
+                    
+                    document.getElementById('stat-material').innerText = data.stats.predicted_material;
+                    document.getElementById('stat-confidence').innerText = data.stats.confidence.toFixed(2) + '%';
+                    document.getElementById('stat-angle').innerText = data.stats.mean_angle.toFixed(5) + ' rad';
+                    document.getElementById('stat-muons').innerText = data.stats.reconstructed_muons;
+
+                    // Populate Angles List
+                    const anglesList = document.getElementById('angles-list');
+                    anglesList.innerHTML = '';
+                    if (data.angles) {
+                        data.angles.forEach((angle, idx) => {
+                            const li = document.createElement('li');
+                            li.innerHTML = `<span>Event ${idx + 1}:</span> <span>${angle} mrad</span>`;
+                            anglesList.appendChild(li);
+                        });
+                    }
+
+                    const hitsGeo = new THREE.BufferGeometry();
+                    const hitsVerts = [];
+                    data.hits.forEach(h => hitsVerts.push(h.x, h.y, h.z));
+                    hitsGeo.setAttribute('position', new THREE.Float32BufferAttribute(hitsVerts, 3));
+                    hitGroup.add(new THREE.Points(hitsGeo, new THREE.PointsMaterial({ color: 0xff0000, size: 2.0 })));
+
+                    data.tracks.forEach(track => {
+                        const points = track.map(p => new THREE.Vector3(p.x, p.y, p.z));
+                        trackGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), trackMaterial));
+                    });
+
+                    const pocaGeo = new THREE.BufferGeometry();
+                    const pocaVerts = [];
+                    data.poca_points.forEach(p => pocaVerts.push(p.x, p.y, p.z));
+                    pocaGeo.setAttribute('position', new THREE.Float32BufferAttribute(pocaVerts, 3));
+                    pocaGroup.add(new THREE.Points(pocaGeo, new THREE.PointsMaterial({ color: 0xff00ff, size: 1.5 })));
+
+                    data.voxels.forEach(v => {
+                        const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: v.density }));
+                        cube.position.set(v.x, v.y, v.z); voxelGroup.add(cube);
+                    });
+
+                    updateDensity(parseInt(document.getElementById('slider-density').value));
                 });
-
-                const pocaGeo = new THREE.BufferGeometry();
-                const pocaVertices = [];
-                data.poca_points.forEach(p => pocaVertices.push(p.x, p.y, p.z));
-                pocaGeo.setAttribute('position', new THREE.Float32BufferAttribute(pocaVertices, 3));
-                const pocaMat = new THREE.PointsMaterial({ color: 0xff00ff, size: 1.5 });
-                scene.add(new THREE.Points(pocaGeo, pocaMat));
-
-                data.voxels.forEach(v => {
-                    const geo = new THREE.BoxGeometry(1, 1, 1);
-                    const mat = new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: v.density });
-                    const cube = new THREE.Mesh(geo, mat);
-                    cube.position.set(v.x, v.y, v.z);
-                    scene.add(cube);
-                });
-            })
-            .catch(err => {
-                console.error(err);
-                document.getElementById('loading').innerText = "Error loading data.json.";
-            });
-
-        function animate() {
-            requestAnimationFrame(animate);
-            controls.update();
-            renderer.render(scene, camera);
         }
+
+        function updateDensity(count) {
+            trackGroup.children.forEach((line, index) => { line.visible = (index < count); });
+        }
+
+        document.getElementById('material-select').addEventListener('change', (e) => loadData(e.target.value));
+        document.getElementById('slider-density').addEventListener('input', (e) => { document.getElementById('val-density').innerText = e.target.value; updateDensity(parseInt(e.target.value)); });
+        document.getElementById('slider-opacity').addEventListener('input', (e) => { document.getElementById('val-opacity').innerText = e.target.value; trackMaterial.opacity = e.target.value / 100.0; });
+        document.getElementById('toggle-tracks').addEventListener('change', (e) => trackGroup.visible = e.target.checked);
+        document.getElementById('toggle-hits').addEventListener('change', (e) => hitGroup.visible = e.target.checked);
+        document.getElementById('toggle-poca').addEventListener('change', (e) => pocaGroup.visible = e.target.checked);
+        document.getElementById('toggle-voxels').addEventListener('change', (e) => voxelGroup.visible = e.target.checked);
+
+        loadData('Tungsten');
+
+        function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); }
         animate();
 
         window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.aspect = (window.innerWidth - 340) / window.innerHeight;
             camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setSize(window.innerWidth - 340, window.innerHeight);
         });
     </script>
 </body>
